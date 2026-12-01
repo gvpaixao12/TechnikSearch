@@ -240,6 +240,8 @@ const MARCA_GLOBAL = /^(audi|bmw|mercedes-benz|porsche|volvo|land rover|jaguar|l
 // prompt como "escolha as melhores N", e o modelo tratava a resposta como um
 // ranking a preencher em vez de um julgamento foto a foto — foi assim que um
 // sedã entrou na lateral de um hatch.
+const PESO_PLACA = { br: 3, estrangeira: -3 };
+
 function _selecionaAprovadas(text, images, cap, ano, view, rotulo = '') {
   let json;
   try { json = JSON.parse(text); } catch { return []; }
@@ -279,6 +281,7 @@ function _selecionaAprovadas(text, images, cap, ano, view, rotulo = '') {
       nota: Number(v.nota) || 0,
       capa: Number.isFinite(capa) ? Math.max(0, Math.min(10, capa)) : null,
       cor: String(v.cor || '').toLowerCase().trim(),
+      placa: String(v.placa || '').toLowerCase().trim(),
     });
   }
   if (reprovadas.length) {
@@ -288,7 +291,11 @@ function _selecionaAprovadas(text, images, cap, ano, view, rotulo = '') {
   // Na frente, a nota de capa pesa na seleção junto com a de limpeza: com a cota
   // cheia, uma foto de pátio bem limpa não pode tirar da galeria a foto de
   // imprensa em movimento que seria a capa.
-  const peso = e => e.nota + (view === 'front' ? (e.capa || 0) : 0);
+  // Placa pesa na ordem, não no veredito: em importado a foto de fora passa
+  // (é o mesmo carro), mas a roda e o para-choque podem ser de um acabamento
+  // que nunca veio pro Brasil — medido no Q5, galeria toda de roda europeia.
+  // Com foto brasileira disponível, ela vai pra frente e pra capa.
+  const peso = e => e.nota + (view === 'front' ? (e.capa || 0) : 0) + (PESO_PLACA[e.placa] || 0);
   ok.sort((a, b) => peso(b) - peso(a));
 
   // Diversidade de cor: a primeira passada só aceita cor inédita, a segunda
@@ -358,7 +365,7 @@ async function validateBatch({ marca, modelo, ano, view, images, maxApproved = 3
     ? `Atenção: ${marca} é importada e o Brasil recebe a MESMA geração do mercado global, sem defasagem — julgue a geração pelo ano ${ano}.`
     : `Atenção: a geração europeia de ${ano} normalmente NÃO é a que se vendia aqui — o Brasil costuma receber a geração anterior por vários anos.`;
   const mercadoRegras = marcaGlobal
-    ? `- Placa estrangeira (europeia, alemã, americana) NÃO reprova: ${marca} é importada e quase toda foto de imprensa é de fora — o carro é o mesmo vendido aqui. Só reprove por mercado se houver diferença VISÍVEL do carro brasileiro (ex: luzes laterais âmbar americanas no para-choque).`
+    ? `- Placa estrangeira (europeia, alemã, americana) NÃO reprova: ${marca} é importada e quase toda foto de imprensa é de fora — o carro é o mesmo vendido aqui. Só reprove por mercado se houver diferença VISÍVEL do carro brasileiro (ex: luzes laterais âmbar americanas no para-choque). Mas o acabamento muda por mercado (desenho de roda, para-choque de pacote, cor exclusiva): foto com placa estrangeira vale MENOS que a mesma foto com placa brasileira — informe o campo "placa".`
     : `- **PLACA ESTRANGEIRA** visível: placa europeia (faixa azul da UE à esquerda), alemã, americana etc. indica carro de fora — REPROVE. Placa brasileira (Mercosul ou a cinza antiga) é ok.
 - Versão de outro mercado: faróis, para-choque, rodas ou detalhes que não correspondem ao vendido no Brasil. Em dúvida sobre o mercado, REPROVE.`;
 
@@ -402,13 +409,14 @@ ${mercadoRegras}
 Em dúvida, REPROVE. Melhor zero foto que uma foto errada.
 
 Retorne EXCLUSIVAMENTE este JSON, com UMA entrada por foto, na ordem de 1 a ${images.length}:
-{"fotos":[{"n":1,"ok":true,"anos":[<primeiro ano>,<último ano>],"cor":"<cor>","nota":<0 a 10>${isFront ? ',"capa":<0 a 10>' : ''}},{"n":2,"ok":false,"motivo":"<motivo>"}]}
+{"fotos":[{"n":1,"ok":true,"anos":[<primeiro ano>,<último ano>],"cor":"<cor>","nota":<0 a 10>,"placa":"<br|estrangeira|nenhuma>"${isFront ? ',"capa":<0 a 10>' : ''}},{"n":2,"ok":false,"motivo":"<motivo>"}]}
 (os <…> são só o formato — troque pelos valores reais de CADA foto; não copie números de exemplo)
 
 - "ok": true SÓ se a foto passar em TODOS os critérios acima.
 - "anos": [primeiro, último] ano em que ESSA geração exata foi vendida NOVA NO BRASIL (não a produção mundial — a mesma geração chega ao Brasil anos depois, e é isso que separa o carro certo do errado). Obrigatório quando ok=true: é assim que conferimos o ano.
 - "cor": cor predominante ${isExternal ? 'da pintura' : 'do revestimento interno'}, uma palavra.
 - "nota": 0 a 10, o quanto a foto é limpa e representativa.
+- "placa": "br" se aparece placa brasileira (Mercosul ou a cinza antiga) ou o texto/contexto é claramente do Brasil; "estrangeira" se aparece placa de fora (faixa azul da UE, alemã, americana, inglesa); "nenhuma" se não dá pra ver placa (interior, placa coberta, ângulo).
 - "motivo": 2 a 4 palavras, só quando ok=false.${isFront ? `
 - "capa": 0 a 10, o quanto a foto serve de CAPA de catálogo (só quando ok=true; NÃO muda o ok). Nota ALTA: foto de imprensa/fabricante, carro em MOVIMENTO ou em cenário bonito (estrada, serra, pista, paisagem), ângulo 3/4 dianteiro, carro grande e inteiro no quadro, luz caprichada. Nota MÉDIA: estúdio ou fundo neutro, carro parado mas bem enquadrado. Nota BAIXA: estacionado em pátio, rua ou garagem, outros carros em volta, salão de exposição/concessionária, frente reta sem ângulo, carro cortado ou pequeno no quadro, foto amadora.` : ''}`,
     },

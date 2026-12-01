@@ -10,7 +10,7 @@
 // que a web não tem foto boa).
 
 import sharp from 'sharp';
-import { searchByView, searchFallback } from './imageProviders.js';
+import { searchByView, searchFallback, fonteBrasileira } from './imageProviders.js';
 import { validateImages, isTpdExhausted, isVisionAborted, VITRINE_APPROVED_PER_VIEW } from './imageValidator.js';
 import {
   BUCKET, putObject, removeObjects, listPrefix, pathFromUrl,
@@ -104,7 +104,10 @@ function notaCapa(im) {
 
 function scoreImage(im) {
   let s = 0;
-  if (im.source === 'commons') s += 1000;   // Commons é curado, prioridade alta
+  // Fonte brasileira primeiro: Commons é curado, mas quase todo europeu — roda
+  // e para-choque de acabamento que não veio pro Brasil (ver imageProviders).
+  if (fonteBrasileira(im)) s += 1000;
+  else if (im.source === 'commons') s += 500;
   s += Math.min(im.width || 0, 2400) / 10;  // bonus até +240 por tamanho
   return s;
 }

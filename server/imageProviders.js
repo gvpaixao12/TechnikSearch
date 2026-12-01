@@ -148,6 +148,22 @@ function intercala(principal, extras) {
   return out;
 }
 
+// Fonte brasileira: domínio .br ou imprensa/fabricante daqui em domínio .com.
+// É o melhor sinal barato de que a foto mostra o carro VENDIDO AQUI (roda,
+// para-choque, acabamento) — e o corte de candidatos (12 no download, 10 na
+// visão) pega os primeiros da lista.
+const BR_HOSTS = /(\.br$|^br\.|(^|\.)(autoesporte|quatrorodas|autopapo|uol|globo|estadao|terra|r7|mobiauto)\.com$)/i;
+export function fonteBrasileira(im) {
+  for (const u of [im.page, im.url]) {
+    try { if (BR_HOSTS.test(new URL(u).hostname)) return true; } catch { /* url inválida */ }
+  }
+  return false;
+}
+// Partição estável: brasileiras na frente, ordem original dentro de cada grupo.
+function brasileirasPrimeiro(lista) {
+  return [...lista.filter(fonteBrasileira), ...lista.filter(im => !fonteBrasileira(im))];
+}
+
 // Busca de reserva pra uma vista que terminou SEM foto aprovada: em inglês e sem
 // aspas — material de imprensa internacional (onde interior e traseira de
 // esportivo costumam estar) e trims cuja frase exata não existe na web. Recebe
@@ -213,27 +229,30 @@ export async function searchByView({ marca, modelo, ano, rich = false, vitrine =
         catch (e) { console.warn(`[providers] Serper imprensa "${q}" falhou: ${e.message}`); }
       }
     }
-    // Commons é predominantemente catalogado em inglês.
+    // Google Brasil PRIMEIRO, Commons só completa. Antes era o contrário, e
+    // modelo popular lá fora (Audi Q5) enchia o alvo só com Commons — acervo
+    // quase todo europeu, com roda, para-choque e acabamento que nunca vieram
+    // pro Brasil. A visão aceita placa estrangeira em importado (é o mesmo
+    // carro), então quem segura o mercado certo é a ordem dos candidatos.
     try {
-      const c = await searchCommons(en, { limit: COMMONS_LIMIT });
-      out[view].push(...c);
+      // Aspas na frase do modelo pra FORÇAR o acabamento no resultado. Sem
+      // isso o Google trata "EXL"/"LX"/"Personal" como token fraco e devolve a
+      // mesma foto de imprensa do modelo pras três versões. Se a frase exata
+      // não existir (trim raro), cai pra busca solta — melhor foto do modelo
+      // que carro sem foto.
+      let s = await searchSerper(pt.replace(base, `"${marca} ${modeloLimpo}" ${ano}`), { num: SERPER_NUM });
+      if (s.length === 0) s = await searchSerper(pt, { num: SERPER_NUM });
+      out[view].push(...s);
     } catch (e) {
-      console.warn(`[providers] Commons ${view} falhou: ${e.message}`);
+      console.warn(`[providers] Serper ${view} falhou: ${e.message}`);
     }
-    // Na vitrine a busca principal roda sempre: o Commons sozinho enchia o alvo
-    // com foto amadora de rua e a principal (Google) nem era chamada.
-    if (vitrine || out[view].length < target) {
+    // Commons é predominantemente catalogado em inglês.
+    if (out[view].length < target) {
       try {
-        // Aspas na frase do modelo pra FORÇAR o acabamento no resultado. Sem
-        // isso o Google trata "EXL"/"LX"/"Personal" como token fraco e devolve a
-        // mesma foto de imprensa do modelo pras três versões. Se a frase exata
-        // não existir (trim raro), cai pra busca solta — melhor foto do modelo
-        // que carro sem foto.
-        let s = await searchSerper(pt.replace(base, `"${marca} ${modeloLimpo}" ${ano}`), { num: SERPER_NUM });
-        if (s.length === 0) s = await searchSerper(pt, { num: SERPER_NUM });
-        out[view].push(...s);
+        const c = await searchCommons(en, { limit: COMMONS_LIMIT });
+        out[view].push(...c);
       } catch (e) {
-        console.warn(`[providers] Serper ${view} falhou: ${e.message}`);
+        console.warn(`[providers] Commons ${view} falhou: ${e.message}`);
       }
     }
     // Buscas por cor (rich): rodam sempre, pois o objetivo é variedade de cor,
@@ -246,9 +265,9 @@ export async function searchByView({ marca, modelo, ano, rich = false, vitrine =
         console.warn(`[providers] Serper cor "${q}" falhou: ${e.message}`);
       }
     }
-    out[view] = imprensa.length
+    out[view] = brasileirasPrimeiro(imprensa.length
       ? dedupeByUrl(intercala(imprensa, [out[view], ...porCor]))
-      : dedupeByUrl(intercala(out[view], porCor));
+      : dedupeByUrl(intercala(out[view], porCor)));
   }
   return out;
 }

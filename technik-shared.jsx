@@ -155,17 +155,40 @@ function pickFront(images) {
 }
 
 function useCarImages({ brand, model, year, enabled = true, reloadKey = 0 }) {
-  const [state, setState] = useState({ loading: false, images: [] });
+  const [state, setState] = useState({ loading: false, building: false, images: [] });
   useEffect(() => {
     if (!enabled || !brand || !model || !year) return;
     let cancelled = false;
-    setState({ loading: true, images: [] });
+    let timer = null;
+    let tentativas = 0;
+    setState({ loading: true, building: false, images: [] });
     const url = `${CAR_PHOTO_API}/api/images/${encodeURIComponent(brand)}/${encodeURIComponent(model)}/${year}`;
-    fetch(url)
-      .then(r => r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)))
-      .then(data => { if (!cancelled) setState({ loading: false, images: data.images || [] }); })
-      .catch(() => { if (!cancelled) setState({ loading: false, images: [] }); });
-    return () => { cancelled = true; };
+    // Carro sem foto em cache leva minutos pra montar. O servidor responde
+    // `building` antes do corte do nginx e o card pergunta de novo, em vez de
+    // ficar na silhueta pra sempre. Erro de rede/504 também tenta de novo.
+    const MAX_TENTATIVAS = 30;           // ~10 min com 20 s entre elas
+    const tenta = () => {
+      fetch(url)
+        .then(r => r.ok ? r.json() : Promise.reject(Object.assign(new Error(`HTTP ${r.status}`), { status: r.status })))
+        .then(data => {
+          if (cancelled) return;
+          if (data.building && ++tentativas < MAX_TENTATIVAS) {
+            setState({ loading: true, building: true, images: [] });
+            timer = setTimeout(tenta, 20000);
+            return;
+          }
+          setState({ loading: false, building: false, images: data.images || [] });
+        })
+        .catch(e => {
+          if (cancelled) return;
+          // 4xx não melhora esperando; 5xx/504/rede sim.
+          const transitorio = !(e.status >= 400 && e.status < 500);
+          if (transitorio && ++tentativas < MAX_TENTATIVAS) { timer = setTimeout(tenta, 20000); return; }
+          setState({ loading: false, building: false, images: [] });
+        });
+    };
+    tenta();
+    return () => { cancelled = true; clearTimeout(timer); };
   }, [brand, model, year, enabled, reloadKey]);
   return state;
 }
@@ -202,7 +225,7 @@ function CarPhoto({ brand, model, year, type = 'suv', eager = false, rounded = f
   // incrementa openSignal. Abrir por aqui mantém a busca de imagens centralizada.
   useEffect(() => { if (openSignal) setTourOpen(true); }, [openSignal]);
 
-  const { images, loading } = useCarImages({ brand, model, year, enabled: visible, reloadKey });
+  const { images, loading, building } = useCarImages({ brand, model, year, enabled: visible, reloadKey });
   const n = images.length;
   const front = pickFront(images);
   useEffect(() => { if (onCover) onCover(front?.url || null); }, [front?.url]);
@@ -230,7 +253,7 @@ function CarPhoto({ brand, model, year, type = 'suv', eager = false, rounded = f
           </div>
           {visible && loading && (
             <div style={{ position: 'absolute', bottom: 6, right: 8, fontSize: 10, color: 'var(--tk-muted)', opacity: 0.6, fontFamily: 'JetBrains Mono, monospace' }}>
-              carregando…
+              {building ? 'buscando fotos…' : 'carregando…'}
             </div>
           )}
           {temGaleria && (

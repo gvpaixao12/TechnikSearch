@@ -154,7 +154,46 @@ function fichaContradiz(ficha, briefing, nomeFipe = '') {
   const litros = litrosDaFicha(ficha?.porta_malas);
   if (briefing.portaMalasMinL && litros && litros < briefing.portaMalasMinL) return 'portaMalas';
   if (pedeEsportivo(briefing) && nivelEsportivo(ficha, nomeFipe) === 'nao') return 'esportivo';
+  if (pedeConforto(briefing) && nivelConforto(nomeFipe) === 'desempenho') return 'conforto';
   return null;
+}
+
+// ─── Prioridade conforto ────────────────────────────────────────────────
+// Medido (SUV até 500 mil, conforto + segurança): o top abria com Cayenne
+// Coupé, RS Q3 de 400 cv, GLC 43 AMG Coupé e X2 M35i. Era o vendedor ordenando
+// por "premium + potência", e nada aqui olhava conforto. Duas camadas:
+//   'desempenho' → versão de pista de fábrica (RS Q3, GLC 43 AMG, X2 M35i,
+//                  Macan GTS): sai — suspensão dura e pneu baixo são o
+//                  oposto do que foi pedido
+//   'esportivado' → SUV cupê ou pacote esportivo sobre carro comum (M Sport,
+//                  S line, R-Dynamic, F-Sport, Performance Black): fim da lista
+// Só pelo NOME da FIPE, não pela potência: SUV premium de 300 cv é normal e
+// confortável. Cliente que marcou também "uso esportivo" não passa por aqui.
+// "AMG Line" é pacote visual (EQA 250 AMG Line), não o AMG.
+const SELO_DESEMPENHO = /\b(amg(?![\s-]*line)|rs\s?q?\d(?![.,\d])|rs[\s-]?e-?tron|m\d{2,3}[id]|x\d\s?m(?!\s?sport)|gts|gt3|gt4|turbo\s+s|svr|sva|trackhawk|srt|hellcat|type\s?r|cupra|john\s+cooper|jcw|abarth|nismo|trd\s+pro)\b|\bm\d\b(?![.,]\d)/i;
+// Turbo da Porsche é o modelo de desempenho, não o motor (que todo Cayenne tem).
+const PORSCHE_TURBO = /\bporsche\b.*\bturbo\b|\b(cayenne|macan|panamera|911)\b.*\bturbo\b/i;
+const SUV_CUPE = /\bcoup[eé]\b|\bsportback\b|\bx[246]\b|\bgt\s?coup[eé]\b|\burus\b/i;
+const PACOTE_ESPORTIVADO = /\b(m[\s-]*sport|s[\s-]*line|r[\s-]*line|r[\s-]*dyn(amic)?|f[\s-]*sport|perf(\.|ormance)?\s*black|n[\s-]?line|gt[\s-]?line|rs(?!\d)|sport\s?line|r[\s-]?design)\b/i;
+
+function pedeConforto(briefing) {
+  return (briefing.prioridades || []).includes('conforto') && !pedeEsportivo(briefing);
+}
+
+function nivelConforto(nomeFipe, tipo = '') {
+  const nome = String(nomeFipe || '');
+  if (SELO_DESEMPENHO.test(nome) || PORSCHE_TURBO.test(nome)) return 'desempenho';
+  // "Coupé" só pesa em SUV: num sedã/cupê o tipo já foi escolhido pelo cliente.
+  if ((tipo === 'suv' || /suv/i.test(tipo)) && SUV_CUPE.test(nome)) return 'esportivado';
+  if (PACOTE_ESPORTIVADO.test(nome)) return 'esportivado';
+  return null;
+}
+
+// Fim da lista pros 'esportivado', mantendo a ordem do vendedor em cada grupo.
+function esportivadosPorUltimo(top, briefing) {
+  if (!pedeConforto(briefing)) return top;
+  const esp = t => nivelConforto(t.model, t.type) === 'esportivado';
+  return [...top.filter(t => !esp(t)), ...top.filter(esp)];
 }
 
 // ─── Uso esportivo ───────────────────────────────────────────────────────
@@ -647,7 +686,7 @@ async function recommendFromCatalog(briefing, log) {
   });
   if (descartadosPorFicha.length) log('ficha-contradiz', { count: descartadosPorFicha.length });
 
-  const topUnico = quaseEsportivosPorUltimo(umaVersaoPorModelo(topCoerente), briefing);
+  const topUnico = esportivadosPorUltimo(quaseEsportivosPorUltimo(umaVersaoPorModelo(topCoerente), briefing), briefing);
   log('dedupe-modelo', { antes: topCoerente.length, depois: topUnico.length });
 
   if (!topUnico.length && descartadosPorFicha.length) {
@@ -657,6 +696,7 @@ async function recommendFromCatalog(briefing, log) {
         briefing.lugaresMin ? `${briefing.lugaresMin} lugares` : null,
         briefing.portaMalasMinL ? `porta-malas de ${briefing.portaMalasMinL} L` : null,
         pedeEsportivo(briefing) ? `uso esportivo (${CV_MIN_ESPORTIVO} cv, motor turbo ou versão esportiva)` : null,
+        pedeConforto(briefing) ? 'conforto (só sobraram versões de desempenho, como AMG, RS e M)' : null,
       ].filter(Boolean).join(' e ')} segundo a ficha técnica. Tente afrouxar esse critério ou o orçamento.`,
       diagnostico: { catalogTotal: catalog.entries.length, catalogPool: pool.length, descartesPorEtapa: reasonsCount, descartadosPorFicha },
     };

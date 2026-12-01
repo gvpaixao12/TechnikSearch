@@ -890,6 +890,7 @@ app.post('/api/supabase/cars/favorite-photo', async (req, res) => {
 
 // Imagens dos modelos: busca + valida + cacheia no Supabase.
 // Primeira request por modelo demora (~10-30s); subsequentes são instant.
+const IMAGES_WAIT_MS = 60_000;
 app.get('/api/images/:marca/:modelo/:ano', async (req, res, next) => {
   try {
     const ano = Number(req.params.ano);
@@ -897,7 +898,7 @@ app.get('/api/images/:marca/:modelo/:ano', async (req, res, next) => {
     // Portão de visão: valida por visão (gpt-4o-mini) antes de mostrar. Entrada
     // heurística é re-validada com as fotos que já temos — descarta europeu,
     // mão-inglesa e modelo errado. Sem foto certa = placeholder (honestidade).
-    const result = await getOrBuildImages({
+    const build = getOrBuildImages({
       marca: req.params.marca,
       modelo: req.params.modelo,
       ano,
@@ -906,7 +907,16 @@ app.get('/api/images/:marca/:modelo/:ano', async (req, res, next) => {
       // na visão em background pro próximo visitante (sem delay no top).
       revalidateInBackground: true,
     });
-    res.json(result);
+    // Carro sem cache leva de 5 a 8 min pra montar (a visão espera o teto de
+    // tokens/min da conta), e o nginx corta em 120 s. O card levava 504, caía
+    // na silhueta e nunca mais perguntava — medido na pesquisa Entusiasta, a
+    // maioria dos carros "sem foto" tinha foto salva minutos depois. Agora a
+    // resposta sai antes do corte com `building`, o build continua (o
+    // _inFlight do imageCache segura a mesma promessa) e o card pergunta de novo.
+    build.catch(e => console.warn(`[images] build em segundo plano falhou: ${e.message}`));
+    const espera = new Promise(r => setTimeout(() => r(null), IMAGES_WAIT_MS));
+    const result = await Promise.race([build, espera]);
+    res.json(result || { images: [], building: true });
   } catch (e) { next(e); }
 });
 
