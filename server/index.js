@@ -895,6 +895,10 @@ app.get('/api/images/:marca/:modelo/:ano', async (req, res, next) => {
   try {
     const ano = Number(req.params.ano);
     if (!Number.isFinite(ano)) return res.status(400).json({ error: 'ano inválido' });
+    // A Apresentação só lê o que já existe: nunca dispara busca nem visão.
+    if (req.query.soCache) {
+      return res.json(await getCarPhotos({ marca: req.params.marca, modelo: req.params.modelo, ano }));
+    }
     // Portão de visão: valida por visão (gpt-4o-mini) antes de mostrar. Entrada
     // heurística é re-validada com as fotos que já temos — descarta europeu,
     // mão-inglesa e modelo errado. Sem foto certa = placeholder (honestidade).
@@ -909,8 +913,7 @@ app.get('/api/images/:marca/:modelo/:ano', async (req, res, next) => {
     });
     // Carro sem cache leva de 5 a 8 min pra montar (a visão espera o teto de
     // tokens/min da conta), e o nginx corta em 120 s. O card levava 504, caía
-    // na silhueta e nunca mais perguntava — medido na pesquisa Entusiasta, a
-    // maioria dos carros "sem foto" tinha foto salva minutos depois. Agora a
+    // na silhueta e nunca mais perguntava. Agora a
     // resposta sai antes do corte com `building`, o build continua (o
     // _inFlight do imageCache segura a mesma promessa) e o card pergunta de novo.
     build.catch(e => console.warn(`[images] build em segundo plano falhou: ${e.message}`));

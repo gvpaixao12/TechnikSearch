@@ -1,6 +1,6 @@
 // Servidor falso do mockup: intercepta o fetch('/api/...') do app real e
-// responde com os dados congelados de mockup-data.js. Nada sai pra rede além
-// das fotos (R2 público) e das fontes/CDN. Carregar ANTES dos .jsx.
+// responde com os dados congelados de mockup-data.js. Só as fotos
+// consultam o servidor (leitura do índice, ?soCache=1). Carregar ANTES dos .jsx.
 (function () {
   window.API_BASE = '';
 
@@ -40,7 +40,15 @@
     if ((m = p.match(/^\/api\/images\/([^/]+)\/([^/]+)\/(\d+)$/))) {
       const key = `${slug(decodeURIComponent(m[1]))}__${slug(decodeURIComponent(m[2]))}__${m[3]}`;
       const images = (window.MOCKUP_FOTOS || {})[key] || [];
-      return json({ key, images, validated: true, cached: true });
+      const congeladas = () => json({ key, images, validated: true, cached: true });
+      // Fotos vêm do índice real: link congelado morre quando a galeria é refeita
+      // (em dez/2026, 248 de 461 davam 404). As congeladas são só reserva, pra
+      // quando o mockup abre sem servidor.
+      u.searchParams.set('soCache', '1');
+      return realFetch(u.href)
+        .then(r => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+        .then(d => (d.images?.length ? json(d) : congeladas()))
+        .catch(congeladas);
     }
     if (p === '/api/recommend') {
       return json({ ok: false, reason: 'Este é um mockup: abra uma das "Pesquisas modelo" no menu lateral.' }, 400);

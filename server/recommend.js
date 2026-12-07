@@ -170,11 +170,12 @@ function fichaContradiz(ficha, briefing, nomeFipe = '') {
 // Só pelo NOME da FIPE, não pela potência: SUV premium de 300 cv é normal e
 // confortável. Cliente que marcou também "uso esportivo" não passa por aqui.
 // "AMG Line" é pacote visual (EQA 250 AMG Line), não o AMG.
-const SELO_DESEMPENHO = /\b(amg(?![\s-]*line)|rs\s?q?\d(?![.,\d])|rs[\s-]?e-?tron|m\d{2,3}[id]|x\d\s?m(?!\s?sport)|gts|gt3|gt4|turbo\s+s|svr|sva|trackhawk|srt|hellcat|type\s?r|cupra|john\s+cooper|jcw|abarth|nismo|trd\s+pro)\b|\bm\d\b(?![.,]\d)/i;
-// Turbo da Porsche é o modelo de desempenho, não o motor (que todo Cayenne tem).
-const PORSCHE_TURBO = /\bporsche\b.*\bturbo\b|\b(cayenne|macan|panamera|911)\b.*\bturbo\b/i;
-const SUV_CUPE = /\bcoup[eé]\b|\bsportback\b|\bx[246]\b|\bgt\s?coup[eé]\b|\burus\b/i;
-const PACOTE_ESPORTIVADO = /\b(m[\s-]*sport|s[\s-]*line|r[\s-]*line|r[\s-]*dyn(amic)?|f[\s-]*sport|perf(\.|ormance)?\s*black|n[\s-]?line|gt[\s-]?line|rs(?!\d)|sport\s?line|r[\s-]?design)\b/i;
+const SELO_DESEMPENHO = /\b(amg(?![\s-]*line)|rs\s?q?\d(?![.,\d])|rs[\s-]?e-?tron|m\d{2,3}[id]|x\d\s?m(?!\s?sport)|gts|gt3|gt4|turbo\s+s|svr|sva|trackhawk|srt|hellcat|type\s?r|cupra|john\s+cooper|jcw|abarth|nismo|trd\s+pro|trofeo|urus|velar\s+sv)\b|\bm\d\b(?![.,]\d)/i;
+// "Turbo" logo depois do modelo é a VERSÃO (Cayenne Turbo). No meio do nome é só
+// o motor: Macan 2.0 Turbo e Cayenne S 2.9 Bi-Turbo são versões comuns.
+const PORSCHE_TURBO = /\b(cayenne|macan|panamera|taycan|911)\s+(coup[eé]\s+)?(turbo|tb)\b/i;
+const SUV_CUPE = /\bcoup[eé]\b|\bsportb(ack)?\b|\bx[246]\b/i;
+const PACOTE_ESPORTIVADO = /\b(macan\s+(t|s|4s|performance)|cayenne\s+s|m[\s-]*sp(ort)?|s[\s-]*line|r[\s-]*line|r[\s-]*dyn(amic)?|f[\s-]*sport|perf(\.|ormance)?\s*black|n[\s-]?line|gt[\s-]?line|rs(?!\d)|sport\s?line|r[\s-]?design)\b/i;
 
 function pedeConforto(briefing) {
   return (briefing.prioridades || []).includes('conforto') && !pedeEsportivo(briefing);
@@ -194,6 +195,12 @@ function esportivadosPorUltimo(top, briefing) {
   if (!pedeConforto(briefing)) return top;
   const esp = t => nivelConforto(t.model, t.type) === 'esportivado';
   return [...top.filter(t => !esp(t)), ...top.filter(esp)];
+}
+
+// A regra inteira sobre uma lista já pronta (pesquisa modelo salva antes dela).
+export function aplicaConforto(top, briefing) {
+  if (!pedeConforto(briefing)) return top;
+  return esportivadosPorUltimo(top.filter(t => nivelConforto(t.model) !== 'desempenho'), briefing);
 }
 
 // ─── Uso esportivo ───────────────────────────────────────────────────────
