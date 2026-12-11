@@ -114,7 +114,22 @@ function _agenda() {
   _timer.unref?.();               // não segura o processo vivo
 }
 
+// Total deste processo desde que subiu, sem zerar na virada do dia. É o que a
+// rotina de fotos usa pro teto de gasto. `semPreco` conta chamada à OpenAI com
+// modelo fora da tabela acima: ali o custo aparece como zero e o teto ficaria cego.
+const _processo = { custoUsd: 0, buscas: 0, chamadasLLM: 0, semPreco: 0 };
+export function gastoProcesso() { return { ..._processo }; }
+
+// Grava já o que está no buffer (script que vai terminar o processo).
+export async function descarregaUso() { await _flush(); }
+
 function _registra(linha) {
+  _processo.custoUsd += linha.custo_usd;
+  if (linha.operacao === 'busca') _processo.buscas += linha.unidades;
+  else if (linha.provider !== 'fipe') {
+    _processo.chamadasLLM += 1;
+    if (linha.provider === 'openai' && !PRECOS_USD_POR_MTOK[linha.modelo]) _processo.semPreco += 1;
+  }
   _viraODia();
   _acumula(_mem.hoje, linha);
   _acumula(_mem.mesAtual, linha);

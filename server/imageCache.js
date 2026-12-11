@@ -523,6 +523,43 @@ export async function vitrineCarImages({ marca, modelo, ano, dryRun = false, com
   }
 }
 
+// Só PROCURA: busca, baixa, deduplica e passa pela visão, sem gravar nada. É o
+// que a rotina diária usa pra encher a fila de aprovação (fotos-pendentes.js).
+//   falta    — { front: n, … } quantas fotos trazer por vista
+//   jaVistos — assinaturas extras a evitar (fotos já reprovadas por alguém)
+// `candidatos` é quantas fotos chegaram até a visão: distingue "a web não tem"
+// de "a visão não respondeu".
+export async function buscaCandidatas({ marca, modelo, ano, falta, jaVistos = [] }) {
+  if (!marca || !modelo || !ano) throw new Error('marca, modelo e ano são obrigatórios');
+  const views = VIEW_KEYS.filter(v => falta?.[v] > 0);
+  const vazio = { front: [], rear: [], side: [], interior: [] };
+  if (!views.length) return { vistas: vazio, candidatos: 0 };
+  await acquireBuildSlot();
+  try {
+    const key = makeKey({ marca, modelo, ano });
+    const row = await readCacheRow(key);
+    const atuais = (Array.isArray(row?.images) ? row.images : []).filter(Boolean);
+    const vistos = [...await hashesDe(atuais), ...jaVistos];
+
+    const byViewRaw = await searchByView({ marca, modelo, ano, vitrine: true, views });
+    const byView = await downloadByView(byViewRaw, views, VITRINE_CANDIDATES_PER_VIEW, vistos);
+    const candidatos = views.reduce((s, v) => s + (byView[v]?.length || 0), 0);
+    let approved = vazio;
+    if (candidatos) {
+      // Duas de folga por vista, porque o dedupe abaixo ainda tira algumas.
+      const alvo = Object.fromEntries(views.map(v => [v, falta[v] + 2]));
+      approved = await validateImages({ marca, modelo, ano, byView, vitrine: true, alvo });
+    }
+    await completaVistasVazias({ marca, modelo, ano, views, byView, approved });
+    tiraDuplicatas(approved, vistos, `${key}: `);
+    for (const v of VIEW_KEYS) approved[v] = (approved[v] || []).slice(0, falta[v] || 0);
+    console.log(`[candidatas] ${key}: ${views.map(v => `${v} ${byView[v]?.length || 0}→${approved[v].length}`).join(' · ')}`);
+    return { vistas: approved, candidatos };
+  } finally {
+    releaseBuildSlot();
+  }
+}
+
 function slug(s) {
   return String(s || '').toLowerCase()
     .normalize('NFD').replace(/[̀-ͯ]/g, '')

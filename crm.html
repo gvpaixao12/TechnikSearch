@@ -69,6 +69,66 @@
   }
   .painel[hidden] { display: none; }
 
+  /* Fotos esperando aprovação */
+  .aba .conta {
+    display: inline-block; min-width: 18px; margin-left: 6px; padding: 1px 5px; box-sizing: border-box;
+    font-size: 11px; font-weight: 700; text-align: center;
+    border-radius: 999px; background: var(--tk-primary); color: #fff;
+  }
+  .carro-fotos {
+    background: var(--tk-bg); border: 1px solid var(--tk-bg-3);
+    border-radius: 12px; padding: 20px; margin-bottom: 16px;
+  }
+  .carro-fotos h3 { font-size: 16px; margin: 0 0 14px; }
+  .carro-fotos h4 {
+    font-size: 11.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase;
+    color: var(--tk-muted); margin: 0 0 8px;
+  }
+  .tira-fotos { display: flex; gap: 7px; overflow-x: auto; margin-bottom: 18px; }
+  .tira-fotos button { flex: 0 0 auto; }
+  .tira-fotos img { width: 104px; height: 70px; }
+  .ver-foto { display: block; padding: 0; border: none; background: none; cursor: zoom-in; }
+  .ver-foto img { display: block; object-fit: cover; border-radius: 7px; background: var(--tk-bg-3); }
+  .grade-fotos { display: grid; gap: 13px; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+  .foto-nova { border: 2px solid var(--tk-bg-3); border-radius: 10px; padding: 7px; }
+  .foto-nova.sim { border-color: #2E8B57; }
+  .foto-nova.nao { border-color: #C0392B; }
+  .foto-nova.nao .ver-foto img { opacity: .4; }
+  .foto-nova .ver-foto { width: 100%; }
+  .foto-nova .ver-foto img { width: 100%; aspect-ratio: 3 / 2; }
+  .foto-nova .vista { font-size: 12.5px; color: var(--tk-muted); margin: 7px 0; }
+  .escolha { display: flex; gap: 6px; }
+  .escolha button {
+    flex: 1; font: inherit; font-size: 13px; font-weight: 600; padding: 8px 4px;
+    border: 1px solid var(--tk-bg-3); border-radius: 7px;
+    background: none; color: var(--tk-ink); cursor: pointer;
+  }
+  .escolha button.sim.ligado { background: #2E8B57; border-color: #2E8B57; color: #fff; }
+  .escolha button.nao.ligado { background: #C0392B; border-color: #C0392B; color: #fff; }
+  .foto-nova select {
+    width: 100%; margin-top: 6px; padding: 7px; font: inherit; font-size: 13px;
+    border: 1px solid var(--tk-bg-3); border-radius: 7px; background: var(--tk-bg); color: var(--tk-ink);
+  }
+  .fim-carro { display: flex; flex-wrap: wrap; gap: 9px; align-items: center; margin-top: 16px; }
+  .fim-carro .erro { color: #B23A3A; font-size: 13px; }
+  .fim-carro button[disabled] { opacity: .45; cursor: not-allowed; }
+  .lupa {
+    position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 14px; padding: 18px;
+    background: rgba(14, 14, 31, .9); color: #fff;
+  }
+  .lupa[hidden] { display: none; }
+  .lupa img { max-width: 100%; max-height: 78vh; object-fit: contain; border-radius: 8px; }
+  .lupa .escolha { width: 100%; max-width: 420px; }
+  .lupa .escolha button { color: #fff; border-color: rgba(255, 255, 255, .45); }
+  .lupa a { text-decoration: underline; font-size: 13px; }
+  @media (max-width: 640px) {
+    main { padding: 26px 14px; }
+    .abas { overflow-x: auto; }
+    .aba { white-space: nowrap; }
+    .grade-fotos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+
   #consumo, #usuarios { margin-top: 0; }
 
   /* 195px cabe os quatro medidores numa linha na largura do CRM (880px) sem
@@ -370,6 +430,7 @@
     <button class="aba ativa" data-aba="inicio">Início</button>
     <button class="aba" data-aba="historico">Histórico</button>
     <button class="aba" data-aba="clientes">Clientes</button>
+    <button class="aba" data-aba="fotos" id="aba-btn-fotos">Fotos</button>
     <button class="aba" data-aba="uso">Uso</button>
     <button class="aba" data-aba="usuarios" id="aba-btn-usuarios" hidden>Usuários</button>
   </nav>
@@ -456,6 +517,15 @@
   </section>
   </section>
 
+  <section class="painel" id="painel-fotos" hidden>
+    <div class="titulo-secao">
+      <h2>Fotos pra aprovar</h2>
+      <button class="acao leve" id="atualizar-fotos">Atualizar</button>
+    </div>
+    <p class="sub" id="resumo-fotos" style="margin:0 0 16px"></p>
+    <div id="lista-fotos"><p class="vazio">Carregando…</p></div>
+  </section>
+
   <section class="painel" id="painel-uso" hidden>
   <section id="consumo">
     <div class="titulo-secao">
@@ -504,6 +574,8 @@
   </section>
 </main>
 
+<div class="lupa" id="lupa" role="dialog" aria-modal="true" aria-label="Foto ampliada" hidden></div>
+
 <div class="véu" id="veu" hidden>
   <div class="modal" id="modal"></div>
 </div>
@@ -522,7 +594,7 @@
   // ─── Abas ──────────────────────────────────────────────────────────────────
   // O hash da URL é a fonte da verdade da aba aberta: assim o F5 (e o voltar do
   // navegador) devolve a mesma tela, em vez de jogar de volta no Início.
-  var ABAS = ['inicio', 'historico', 'clientes', 'uso', 'usuarios'];
+  var ABAS = ['inicio', 'historico', 'clientes', 'fotos', 'uso', 'usuarios'];
   var jaCarregou = {};
 
   function mostraAba(nome) {
@@ -546,6 +618,7 @@
     // primeira, porque ela se recarrega sozinha depois de cada ação.
     if (nome === 'historico' && !jaCarregou.historico) { jaCarregou.historico = true; carregaHistorico(); }
     if (nome === 'clientes' && !jaCarregou.clientes) { jaCarregou.clientes = true; carregaClientes(); }
+    if (nome === 'fotos') carregaFotos();
     if (nome === 'uso') carregaConsumo(false);
     if (nome === 'usuarios' && !jaCarregou.usuarios) { jaCarregou.usuarios = true; carrega(); }
   }
@@ -823,6 +896,178 @@
     }
     mostraAba(location.hash.slice(1));
   }).catch(function () { mostraAba(location.hash.slice(1)); });
+
+  // ─── Fotos pra aprovar ─────────────────────────────────────────────────────
+  // A rotina da noite só enche esta fila; o que está no ar muda quando alguém
+  // publica aqui. Foto sem decisão continua na fila.
+  var VISTAS = { front: 'Frente', rear: 'Traseira', side: 'Lateral', interior: 'Interior' };
+  var MOTIVOS = { loja: 'Loja ou anúncio', geracao: 'Geração ou versão errada', repetida: 'Repetida', outro: 'Outro' };
+  var listaFotos = document.getElementById('lista-fotos');
+  var lupa = document.getElementById('lupa');
+  var carrosFotos = [];
+  var decisoesFotos = {};        // id → { aprovada, motivo }; sobrevive ao recarregar
+  var errosFotos = {};           // key → mensagem
+  var enviandoFotos = {};        // key → true
+  var focoAntesDaLupa = null;
+
+  async function carregaFotos() {
+    try {
+      var r = await fetch('/api/fotos-pendentes');
+      var d = await r.json();
+      if (!d.ok) throw new Error(d.reason || 'falhou');
+      carrosFotos = d.carros;
+      var n = carrosFotos.length;
+      document.getElementById('aba-btn-fotos').innerHTML = 'Fotos' + (n ? '<span class="conta">' + n + '</span>' : '');
+      var u = d.ultima;
+      document.getElementById('resumo-fotos').textContent = !u
+        ? 'A busca automática ainda não rodou.'
+        : 'Última busca: ' + data(u.iniciada_em) + ' · ' +
+          (u.status === 'rodando' ? 'em andamento' : (u.mensagem || u.status)) +
+          ' · ' + usd(u.custo_usd) + ' e ' + mil(u.creditos) + ' créditos de busca.';
+      desenhaFotos();
+    } catch (e) {
+      listaFotos.innerHTML = '<p class="vazio">Não consegui carregar as fotos: ' + esc(e.message) + '</p>';
+    }
+  }
+
+  function botoesEscolha(f) {
+    var d = decisoesFotos[f.id];
+    return '<div class="escolha">' +
+      '<button class="sim' + (d && d.aprovada ? ' ligado' : '') + '" aria-pressed="' + !!(d && d.aprovada) +
+        '" data-foto="' + esc(f.id) + '" data-vale="1">Aprovar</button>' +
+      '<button class="nao' + (d && !d.aprovada ? ' ligado' : '') + '" aria-pressed="' + !!(d && !d.aprovada) +
+        '" data-foto="' + esc(f.id) + '" data-vale="0">Reprovar</button></div>';
+  }
+
+  function desenhaFotos() {
+    if (!carrosFotos.length) {
+      listaFotos.innerHTML = '<p class="vazio">Nenhuma foto esperando aprovação.</p>';
+      return;
+    }
+    listaFotos.innerHTML = carrosFotos.map(function (c) {
+      var sim = 0, nao = 0;
+      var novas = c.novas.map(function (f) {
+        var d = decisoesFotos[f.id];
+        if (d) { if (d.aprovada) sim++; else nao++; }
+        return '<div class="foto-nova' + (d ? (d.aprovada ? ' sim' : ' nao') : '') + '">' +
+          '<button class="ver-foto" data-ver="' + esc(f.id) + '" aria-label="Ampliar ' + esc(VISTAS[f.view]) + '">' +
+            '<img loading="lazy" src="' + esc(f.url) + '" alt="' + esc(VISTAS[f.view]) + '" /></button>' +
+          '<div class="vista">' + esc(VISTAS[f.view]) + '</div>' + botoesEscolha(f) +
+          (d && !d.aprovada
+            ? '<select data-motivo="' + esc(f.id) + '" aria-label="Motivo da reprovação"><option value="">Motivo (opcional)</option>' +
+              Object.keys(MOTIVOS).map(function (m) {
+                return '<option value="' + m + '"' + (d.motivo === m ? ' selected' : '') + '>' + MOTIVOS[m] + '</option>';
+              }).join('') + '</select>'
+            : '') +
+        '</div>';
+      }).join('');
+      var ocupado = enviandoFotos[c.key];
+      var rotulo = ocupado ? 'Salvando…'
+        : sim ? 'Publicar ' + sim + (nao ? ' e descartar ' + nao : '')
+        : nao ? 'Descartar ' + nao : 'Publicar aprovadas';
+      return '<article class="carro-fotos"><h3>' + esc(c.marca + ' ' + c.modelo + ' ' + c.ano) + '</h3>' +
+        '<h4>No ar hoje (' + c.noAr.length + ')</h4>' +
+        (c.noAr.length
+          ? '<div class="tira-fotos">' + c.noAr.map(function (f) {
+              return '<button class="ver-foto" data-ver-url="' + esc(f.url) + '" aria-label="Ampliar foto no ar">' +
+                '<img loading="lazy" src="' + esc(f.url) + '" alt="' + esc(VISTAS[f.view] || '') + '" /></button>';
+            }).join('') + '</div>'
+          : '<p class="vazio" style="text-align:left;padding:0 0 16px">Nenhuma foto.</p>') +
+        '<h4>Novas (' + c.novas.length + ')</h4><div class="grade-fotos">' + novas + '</div>' +
+        '<div class="fim-carro">' +
+          '<button class="acao" data-publicar="' + esc(c.key) + '"' + (ocupado || !(sim + nao) ? ' disabled' : '') + '>' + rotulo + '</button>' +
+          '<button class="acao leve perigo" data-descartar="' + esc(c.key) + '"' + (ocupado ? ' disabled' : '') + '>Descartar todas</button>' +
+          (errosFotos[c.key] ? '<span class="erro" role="alert">' + esc(errosFotos[c.key]) + '</span>' : '') +
+        '</div></article>';
+    }).join('');
+  }
+
+  function achaFoto(id) {
+    for (var i = 0; i < carrosFotos.length; i++) {
+      for (var j = 0; j < carrosFotos[i].novas.length; j++) {
+        if (carrosFotos[i].novas[j].id === id) return carrosFotos[i].novas[j];
+      }
+    }
+    return null;
+  }
+
+  function abreLupa(url, f) {
+    if (lupa.hidden) focoAntesDaLupa = document.activeElement;
+    var link = f && /^https?:/i.test(f.origem || '')
+      ? '<a href="' + esc(f.origem) + '" target="_blank" rel="noopener noreferrer">Ver a página de origem</a>' : '';
+    lupa.innerHTML = '<img src="' + esc(url) + '" alt="Foto ampliada" />' + (f ? botoesEscolha(f) : '') + link +
+      '<button class="acao" data-fecha-lupa="1">Fechar</button>';
+    lupa.hidden = false;
+    lupa.querySelector('[data-fecha-lupa]').focus();
+  }
+  function fechaLupa() {
+    if (lupa.hidden) return;
+    lupa.hidden = true; lupa.innerHTML = '';
+    if (focoAntesDaLupa && document.contains(focoAntesDaLupa)) focoAntesDaLupa.focus();
+  }
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') fechaLupa(); });
+
+  async function enviaFotos(key, decisoes) {
+    if (enviandoFotos[key] || !decisoes.length) return;
+    enviandoFotos[key] = true; delete errosFotos[key];
+    desenhaFotos();
+    try {
+      var r = await fetch('/api/fotos-pendentes/decidir', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: key, decisoes: decisoes }),
+      });
+      var d = await r.json();
+      if (!d.ok) throw new Error(d.reason || 'não consegui salvar');
+      decisoes.forEach(function (x) { delete decisoesFotos[x.id]; });
+    } catch (e) {
+      errosFotos[key] = 'Não salvou: ' + e.message;
+    }
+    delete enviandoFotos[key];
+    await carregaFotos();
+  }
+
+  function cliqueFotos(e) {
+    if (e.target === lupa) return fechaLupa();
+    var b = e.target.closest ? e.target.closest('button') : null;
+    if (!b) return;
+    if (b.dataset.fechaLupa) return fechaLupa();
+    if (b.dataset.ver) { var f = achaFoto(b.dataset.ver); if (f) abreLupa(f.url, f); return; }
+    if (b.dataset.verUrl) return abreLupa(b.dataset.verUrl, null);
+    if (b.dataset.foto) {
+      var id = b.dataset.foto, vale = b.dataset.vale === '1', atual = decisoesFotos[id];
+      if (atual && atual.aprovada === vale) delete decisoesFotos[id];   // clicar de novo desmarca
+      else decisoesFotos[id] = { aprovada: vale, motivo: null };
+      desenhaFotos();
+      fechaLupa();
+      // O redesenho trocou os botões; devolve o foco pra quem usa teclado.
+      var mesmo = listaFotos.querySelector('[data-foto="' + id + '"][data-vale="' + b.dataset.vale + '"]');
+      if (mesmo) mesmo.focus({ preventScroll: true });
+      return;
+    }
+    var key = b.dataset.publicar || b.dataset.descartar;
+    var carro = key && carrosFotos.filter(function (c) { return c.key === key; })[0];
+    if (!carro) return;
+    if (b.dataset.descartar) {
+      if (!confirm('Descartar as ' + carro.novas.length + ' fotos novas deste carro?\n\nAs que estão no ar continuam como estão.')) return;
+      return enviaFotos(key, carro.novas.map(function (f) {
+        var d = decisoesFotos[f.id];
+        return { id: f.id, aprovada: false, motivo: (d && d.motivo) || null };
+      }));
+    }
+    enviaFotos(key, carro.novas.filter(function (f) { return decisoesFotos[f.id]; }).map(function (f) {
+      return { id: f.id, aprovada: decisoesFotos[f.id].aprovada, motivo: decisoesFotos[f.id].motivo };
+    }));
+  }
+  listaFotos.addEventListener('click', cliqueFotos);
+  lupa.addEventListener('click', cliqueFotos);
+  listaFotos.addEventListener('change', function (e) {
+    var id = e.target.dataset && e.target.dataset.motivo;
+    if (id && decisoesFotos[id]) decisoesFotos[id].motivo = e.target.value || null;
+  });
+  document.getElementById('atualizar-fotos').addEventListener('click', carregaFotos);
+  // No boot também, com a aba fechada: o número na aba é o aviso de que tem foto nova.
+  if (location.hash !== '#fotos') carregaFotos();
 
   // ─── Consumo das APIs ──────────────────────────────────────────────────────
   // Três perguntas, nesta ordem de urgência: (1) o saldo de busca acaba quando?

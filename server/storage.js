@@ -11,7 +11,7 @@
 // Env necessária (ver .env.example):
 //   R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET, R2_PUBLIC_BASE
 import {
-  S3Client, PutObjectCommand, DeleteObjectsCommand, ListObjectsV2Command,
+  S3Client, PutObjectCommand, CopyObjectCommand, DeleteObjectsCommand, ListObjectsV2Command,
 } from '@aws-sdk/client-s3';
 
 export const BUCKET = process.env.R2_BUCKET || 'car-images';
@@ -85,6 +85,20 @@ export async function putObject({ path, body, contentType }) {
     CacheControl: CACHE_CONTROL,
   }));
   return publicUrl(path);
+}
+
+// Pasta das fotos esperando aprovação no CRM (ver fotos-pendentes.js). Nenhum
+// índice de galeria aponta pra cá, então limpeza de órfãos tem que pular.
+export const PREFIXO_PENDENTES = '_pendentes';
+
+// Cópia dentro do bucket, sem baixar o arquivo. Mantém Content-Type e cache.
+export async function copyObject({ de, para }) {
+  await getR2().send(new CopyObjectCommand({
+    Bucket: BUCKET,
+    CopySource: `${BUCKET}/${String(de).split('/').map(encodeURIComponent).join('/')}`,
+    Key: para,
+  }));
+  return publicUrl(para);
 }
 
 // Apaga em lotes de 1000 (teto da API S3). Não estoura se a lista vier vazia.

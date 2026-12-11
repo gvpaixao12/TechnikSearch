@@ -536,8 +536,8 @@ Retorne EXCLUSIVAMENTE este JSON, com UMA entrada por foto, na ordem de 1 a ${im
 // Valida uma view: lote os candidatos em grupos de MAX_IMAGES_PER_CALL e mescla
 // as aprovadas até o alvo da view. Se TPD/TPM estourar no meio, fica com o que
 // já aprovou.
-async function validateView({ marca, modelo, ano, view, byView, vitrine = false }) {
-  const target = (vitrine ? VITRINE_APPROVED_PER_VIEW : APPROVED_PER_VIEW)[view] || DEFAULT_APPROVED;
+async function validateView({ marca, modelo, ano, view, byView, vitrine = false, alvo = null }) {
+  const target = alvo?.[view] || (vitrine ? VITRINE_APPROVED_PER_VIEW : APPROVED_PER_VIEW)[view] || DEFAULT_APPROVED;
   const candidates = (byView[view] || []).slice(0, vitrine ? VITRINE_MAX_CANDIDATES : MAX_CANDIDATES_TO_VALIDATE);
   if (candidates.length === 0) return [];
 
@@ -564,10 +564,11 @@ async function validateView({ marca, modelo, ano, view, byView, vitrine = false 
 // APPROVED_PER_VIEW[view] fotos. As views são independentes, então rodar em
 // paralelo corta a latência ~4x (o gpt-4o-mini não tem teto por minuto que
 // inviabilize isso). O semáforo de builds em imageCache limita o fan-out total.
-export async function validateImages({ marca, modelo, ano, byView, vitrine = false }) {
+// alvo (opcional): { front: n, … } — para de chamar a visão ao aprovar n por vista.
+export async function validateImages({ marca, modelo, ano, byView, vitrine = false, alvo = null }) {
   const views = ['front', 'rear', 'side', 'interior'];
   const results = await Promise.all(
-    views.map(view => validateView({ marca, modelo, ano, view, byView, vitrine }))
+    views.map(view => validateView({ marca, modelo, ano, view, byView, vitrine, alvo }))
   );
   const out = { front: [], rear: [], side: [], interior: [] };
   views.forEach((v, i) => { out[v] = results[i]; });

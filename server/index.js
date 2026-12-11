@@ -14,6 +14,8 @@ import { recommend, diagnoseMiss, suggestModels, invalidateRankingHints, invalid
 import { saveCarroFeedback, listExclusoesPerfil, deleteCarroFeedback } from './carro-feedback.js';
 import { loadCatalog, clearCatalogCache } from './catalog.js';
 import { iniciarAgendadorPrecos } from './agendador-precos.js';
+import { iniciarAgendadorFotos } from './agendador-fotos.js';
+import { listaPendentes, decide } from './fotos-pendentes.js';
 import { getOrBuildImages, listCachedCars, addManualImages, rebuildCarImages, getCarPhotos, deleteCarPhoto, setPhotoFavorite } from './imageCache.js';
 import { saveConsulta, listConsultas, getConsulta, getStats, marcaTeste, marcaModelo, listModelos } from './history.js';
 import { saneaTop } from './ficha-sanity.js';
@@ -322,6 +324,24 @@ app.get('/api/admin/usage', exigeAuth('crm'), async (req, res) => {
     res.json(await painelUso());
   } catch (e) {
     res.status(500).json({ ok: false, reason: e.message });
+  }
+});
+
+// ─── Fotos esperando aprovação (aba Fotos do CRM) ────────────────────────────
+app.get('/api/fotos-pendentes', exigeAuth('crm'), async (_req, res) => {
+  try {
+    res.json({ ok: true, ...(await listaPendentes()) });
+  } catch (e) {
+    res.status(503).json({ ok: false, reason: e.message });
+  }
+});
+
+app.post('/api/fotos-pendentes/decidir', exigeAuth('crm'), async (req, res) => {
+  try {
+    const { key, decisoes } = req.body || {};
+    res.json({ ok: true, ...(await decide({ key, decisoes })) });
+  } catch (e) {
+    res.status(400).json({ ok: false, reason: e.message });
   }
 });
 
@@ -932,4 +952,5 @@ const PORT = process.env.PORT || 3001;
 app.listen(PORT, () => {
   console.log(`Technik server on http://localhost:${PORT}`);
   iniciarAgendadorPrecos();
+  iniciarAgendadorFotos();
 });

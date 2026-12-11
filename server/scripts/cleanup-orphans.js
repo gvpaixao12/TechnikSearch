@@ -11,7 +11,7 @@
 // SEGURANÇA: só considera órfão o que está DENTRO de uma pasta <key>/ e não bate
 // com nenhuma URL do índice. Chaves em --except são puladas por completo.
 import 'dotenv/config';
-import { pathFromUrl, listPrefix, listFolders, removeObjects } from '../storage.js';
+import { pathFromUrl, listPrefix, listFolders, removeObjects, PREFIXO_PENDENTES } from '../storage.js';
 import { q, closePool } from '../db.js';
 
 const args = process.argv.slice(2);
@@ -44,7 +44,9 @@ console.log('Lendo caminhos referenciados no índice...');
 const ref = await referencedPaths();
 console.log(`  ${ref.size} arquivos referenciados.`);
 console.log('Listando pastas do bucket...');
-const folders = await listFolders();
+// Estas pastas são indexadas por outras tabelas (fotos_candidatas e estoque):
+// daqui pareceriam 100% órfãs.
+const folders = (await listFolders()).filter(f => f !== PREFIXO_PENDENTES && f !== 'estoque');
 console.log(`  ${folders.length} pastas. Procurando órfãos${EXCEPT.size ? ` (preservando: ${[...EXCEPT].join(', ')})` : ''}...\n`);
 
 const orphans = [];          // { path, size }
