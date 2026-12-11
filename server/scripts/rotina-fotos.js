@@ -4,7 +4,7 @@
 //   cd server && node scripts/rotina-fotos.js --listar              # mostra a fila, não gasta nada
 //   cd server && node scripts/rotina-fotos.js --manual --carros=2   # teste: não conta como a rodada do dia
 //
-// Sem --manual é a rodada do dia, disparada pelo agendador-fotos.js.
+// Sem --manual é a rodada de um turno (--hora=HH:MM), disparada pelo agendador-fotos.js.
 
 import 'dotenv/config';
 import { montaFila, rodaRotina } from '../fotos-pendentes.js';
@@ -30,7 +30,8 @@ try {
       console.log(`${String(i + 1).padStart(3)}. ${c.marca} ${c.modelo} ${c.ano} — ${c.aparicoes}x nas consultas, ${c.fotos} fotos, falta: ${falta}`);
     }
   } else {
-    const r = await rodaRotina({ carros, tetoUsd, manual: ARGS.includes('--manual') });
+    const r = await rodaRotina({ carros, tetoUsd, manual: ARGS.includes('--manual'),
+      hora: ARGS.find(a => a.startsWith('--hora='))?.slice(7) || null });
     if (r.status === 'ocupada') console.log(`[rotina-fotos] ${r.mensagem}`);
   }
 } catch (e) {

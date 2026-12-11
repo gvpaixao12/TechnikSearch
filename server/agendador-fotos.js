@@ -1,6 +1,6 @@
 /* Rotina diária de fotos, disparada pelo próprio servidor.
  *
- * A partir das 19:30 (horário de São Paulo — a VPS roda em UTC), uma vez por
+ * Em cada horário de FOTOS_HORA (São Paulo — a VPS roda em UTC), uma vez por
  * dia, abre scripts/rotina-fotos.js num processo filho. O filho só alimenta a
  * fila de aprovação do CRM; nada vai pro ar sozinho (ver fotos-pendentes.js).
  *
@@ -8,9 +8,9 @@
  *
  * Desligado por padrão, porque gasta crédito. No .env:
  *   FOTOS_AUTO=1          liga
- *   FOTOS_HORA=19:30      horário de São Paulo
- *   FOTOS_CARROS=5        carros por dia
- *   FOTOS_TETO_USD=0.50   teto de gasto na OpenAI por dia
+ *   FOTOS_HORA=07:30,19:30   um ou mais horários de São Paulo
+ *   FOTOS_CARROS=5           carros por horário
+ *   FOTOS_TETO_USD=0.50      teto de gasto na OpenAI por DIA, somando os horários
  */
 import { spawn } from 'node:child_process';
 import os from 'node:os';
@@ -21,30 +21,42 @@ import { agoraSP, rotinaPendente } from './fotos-pendentes.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SCRIPT = path.join(__dirname, 'scripts', 'rotina-fotos.js');
 const CHECA_A_CADA_MS = 5 * 60 * 1000;
-const ULTIMO_INICIO = 23 * 60 + 30;   // depois disso fica pro dia seguinte
+const TOLERANCIA_MIN = 3 * 60;   // servidor fora do ar na hora: ainda começa (ou retoma) até 3 h depois
 
 export function minutosDe(hora) {
   const m = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(String(hora || '').trim());
   return m ? Number(m[1]) * 60 + Number(m[2]) : null;
 }
 
-export function naJanela(minutos, alvo) {
-  return minutos >= alvo && minutos <= Math.max(ULTIMO_INICIO, alvo + 10);
+// "7:30, 19:30" → ['07:30', '19:30']. Um horário torto invalida tudo: melhor a
+// rotina não ligar e avisar do que rodar em metade dos horários.
+export function leHorarios(texto) {
+  const mins = String(texto || '').split(',').map(minutosDe);
+  if (mins.includes(null)) return null;
+  return [...new Set(mins)].sort((a, b) => a - b)
+    .map(m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
+}
+
+// Qual turno vale agora: o último que já chegou, se ainda estiver na tolerância.
+export function turnoAgora(minutos, horarios) {
+  const hora = horarios.filter(h => minutosDe(h) <= minutos).at(-1);
+  return hora && minutos - minutosDe(hora) <= TOLERANCIA_MIN ? hora : null;
 }
 
 let rodando = false;
 
-async function checar(alvo) {
+async function checar(horarios) {
   if (rodando) return;
   const { dia, minutos } = agoraSP();
-  if (!naJanela(minutos, alvo)) return;
+  const hora = turnoAgora(minutos, horarios);
+  if (!hora) return;
   rodando = true;
   try {
-    if (!(await rotinaPendente(dia))) { rodando = false; return; }
+    if (!(await rotinaPendente(dia, hora))) { rodando = false; return; }
   } catch (e) { rodando = false; throw e; }
 
-  console.log(`[fotos-auto] iniciando a rotina de ${dia}`);
-  const filho = spawn(process.execPath, [SCRIPT], {
+  console.log(`[fotos-auto] iniciando a rotina de ${dia} ${hora}`);
+  const filho = spawn(process.execPath, [SCRIPT, `--hora=${hora}`], {
     cwd: __dirname,
     // A VPS tem 1 núcleo e a conta da OpenAI tem um teto de tokens por minuto só,
     // dividido com o site: um carro por vez e metade da janela.
@@ -68,13 +80,13 @@ export function iniciarAgendadorFotos() {
     return;
   }
   const hora = process.env.FOTOS_HORA || '19:30';
-  const alvo = minutosDe(hora);
-  if (alvo == null) {
-    console.error(`[fotos-auto] FOTOS_HORA inválida ("${hora}") — use HH:MM. Rotina desligada.`);
+  const horarios = leHorarios(hora);
+  if (!horarios) {
+    console.error(`[fotos-auto] FOTOS_HORA inválida ("${hora}") — use HH:MM, separados por vírgula. Rotina desligada.`);
     return;
   }
-  console.log(`[fotos-auto] ligado · todo dia às ${hora} (São Paulo)`);
-  const roda = () => checar(alvo).catch(e => console.error('[fotos-auto]', e.message));
+  console.log(`[fotos-auto] ligado · todo dia às ${horarios.join(' e ')} (São Paulo)`);
+  const roda = () => checar(horarios).catch(e => console.error('[fotos-auto]', e.message));
   setTimeout(roda, 2 * 60 * 1000);
   setInterval(roda, CHECA_A_CADA_MS);
 }

@@ -75,6 +75,7 @@ function garanteTabelas() {
       iniciada_em   timestamptz not null default now(),
       terminada_em  timestamptz
     );
+    alter table rotina_fotos add column if not exists hora text;   -- turno: '07:30', '19:30'…
     create index if not exists rotina_fotos_dia_idx on rotina_fotos (dia);
     create table if not exists rotina_fotos_carros (
       key         text primary key,
@@ -220,11 +221,11 @@ export function agoraSP(d = new Date()) {
   return { dia: `${p.year}-${p.month}-${p.day}`, minutos: Number(p.hour) * 60 + Number(p.minute) };
 }
 
-// Falta rodar hoje? Linha "rodando" conta como falta: ou o processo está vivo (e
+// Falta rodar este turno hoje? Linha "rodando" conta como falta: ou o processo está vivo (e
 // a trava do banco barra o segundo) ou morreu num restart e precisa continuar.
-export async function rotinaPendente(dia) {
+export async function rotinaPendente(dia, hora) {
   await garanteTabelas();
-  const r = await one('select status from rotina_fotos where dia = $1 and not manual order by id desc limit 1', [dia]);
+  const r = await one('select status from rotina_fotos where dia = $1 and hora = $2 and not manual order by id desc limit 1', [dia, hora]);
   return !r || r.status === 'rodando';
 }
 
@@ -316,8 +317,8 @@ async function guardaCandidatas(carro, vistas) {
 }
 
 // Uma execução. Retomável: se o servidor reiniciar no meio, a próxima chamada do
-// mesmo dia continua com o que sobrou de carros e de orçamento.
-export async function rodaRotina({ carros = 5, tetoUsd = 0.5, maxPendentes = 15, manual = false } = {}) {
+// mesmo turno continua com o que sobrou de carros e de orçamento.
+export async function rodaRotina({ carros = 5, tetoUsd = 0.5, maxPendentes = 15, manual = false, hora = null } = {}) {
   await garanteTabelas();
   // A trava vive numa conexão própria: se o processo morrer, o Postgres solta.
   const trava = await getPool().connect();
@@ -325,7 +326,7 @@ export async function rodaRotina({ carros = 5, tetoUsd = 0.5, maxPendentes = 15,
     const { rows } = await trava.query(`select pg_try_advisory_lock(hashtext('rotina-fotos')) as ok`);
     if (!rows[0].ok) return { status: 'ocupada', mensagem: 'já existe uma execução em andamento' };
     try {
-      return await _roda({ carros, tetoUsd, maxPendentes, manual });
+      return await _roda({ carros, tetoUsd, maxPendentes, manual, hora });
     } finally {
       await trava.query(`select pg_advisory_unlock(hashtext('rotina-fotos'))`).catch(() => {});
     }
@@ -334,16 +335,18 @@ export async function rodaRotina({ carros = 5, tetoUsd = 0.5, maxPendentes = 15,
   }
 }
 
-async function _roda({ carros, tetoUsd, maxPendentes, manual }) {
+async function _roda({ carros, tetoUsd, maxPendentes, manual, hora }) {
   const { dia } = agoraSP();
   let exe = await one(
-    `select * from rotina_fotos where dia = $1 and manual = $2 and status = 'rodando' order by id desc limit 1`, [dia, manual]);
-  exe ||= await one('insert into rotina_fotos (dia, manual) values ($1, $2) returning *', [dia, manual]);
+    `select * from rotina_fotos
+      where dia = $1 and manual = $2 and hora is not distinct from $3 and status = 'rodando'
+      order by id desc limit 1`, [dia, manual, hora]);
+  exe ||= await one('insert into rotina_fotos (dia, manual, hora) values ($1, $2, $3) returning *', [dia, manual, hora]);
 
   const feitos = Array.isArray(exe.carros) ? exe.carros : [];
   const jaTentados = (await one(
     'select count(*)::int as n from rotina_fotos_carros where tentado_em >= $1', [exe.iniciada_em])).n;
-  // O teto é do DIA: execução manual e retomada contam juntas.
+  // O teto é do DIA: os turnos, a execução manual e a retomada contam juntos.
   const gastoAntes = (await one(
     'select coalesce(sum(custo_usd), 0)::float as t from rotina_fotos where dia = $1', [dia])).t;
   const base = { usd: Number(exe.custo_usd), creditos: exe.creditos };
